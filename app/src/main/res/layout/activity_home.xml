@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/main"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:padding="24dp"
+    android:background="#EFF7FC">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="SurfCast"
+        android:textSize="36sp"
+        android:textStyle="bold"
+        android:textColor="#123952"
+        android:layout_marginBottom="12dp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Find your next wave"
+        android:textSize="18sp"
+        android:textColor="#526477"
+        android:layout_marginBottom="32dp" />
+
+    <Button
+        android:id="@+id/surfSpotsButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="56dp"
+        android:text="Surf Spots"
+        android:textAllCaps="false"
+        android:textSize="18sp"
+        android:textColor="#FFFFFF"
+        android:backgroundTint="#167DA5"
+        android:layout_marginBottom="12dp" />
+
+    <Button
+        android:id="@+id/waterStatusButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="56dp"
+        android:text="Water Status"
+        android:textAllCaps="false"
+        android:textSize="18sp"
+        android:textColor="#FFFFFF"
+        android:backgroundTint="#167DA5"
+        android:layout_marginBottom="28dp" />
+
+    <TextView
+        android:id="@+id/favoriteText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:text="Loading favourite beach..."
+        android:textSize="16sp"
+        android:textColor="#123952"
+        android:layout_marginBottom="12dp" />
+
+    <Button
+        android:id="@+id/openFavoriteButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="56dp"
+        android:text="My Favourite Beach"
+        android:textAllCaps="false"
+        android:textSize="18sp"
+        android:textColor="#FFFFFF"
+        android:backgroundTint="#167DA5"
+        android:enabled="false"
+        android:layout_marginBottom="8dp" />
+
+    <Button
+        android:id="@+id/setFavoriteButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:text="Set Favourite Beach"
+        android:textAllCaps="false"
+        android:textColor="#123952"
+        android:backgroundTint="#D3E8F3"
+        android:layout_marginBottom="28dp" />
+
+    <Button
+        android:id="@+id/logoutButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:text="Log Out"
+        android:textAllCaps="false"
+        android:textColor="#123952"
+        android:backgroundTint="#D3E8F3" />
+
+</LinearLayout>
