@@ -5,49 +5,75 @@
     android:id="@+id/main"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#EFF7FC"
-    android:padding="16dp">
+    android:background="#F1F6F8"
+    android:fitsSystemWindows="true">
 
-    <!-- The activity sets this to the name of the selected beach. -->
-    <TextView
-        android:id="@+id/beachTitle"
+    <!-- The header contains the beach name and the navigation button. -->
+    <LinearLayout
+        android:id="@+id/forecastHeader"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:gravity="center"
-        android:textColor="#123952"
-        android:textSize="28sp"
-        android:textStyle="bold"
+        android:orientation="vertical"
+        android:background="#10394B"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="20dp"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent" />
+        app:layout_constraintEnd_toEndOf="parent">
 
-    <!-- Shows the loading message and then the instruction to tap a day. -->
-    <TextView
-        android:id="@+id/forecastSubtitle"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:gravity="center"
-        android:textColor="#526477"
-        android:textSize="15sp"
-        app:layout_constraintTop_toBottomOf="@id/beachTitle"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent" />
+        <Button
+            android:id="@+id/backButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:paddingStart="0dp"
+            android:paddingEnd="12dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="start|center_vertical"
+            android:text="‹  Back"
+            android:textAllCaps="false"
+            android:textColor="#C7E9F1"
+            android:textSize="16sp" />
 
-    <!-- Users can scroll vertically when an expanded day takes up more room. -->
+        <TextView
+            android:id="@+id/beachTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="#FFFFFF"
+            android:textSize="30sp" />
+
+        <!-- BeachActivity updates this after the forecast loads. -->
+        <TextView
+            android:id="@+id/forecastSubtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:textColor="#C7E0E7"
+            android:textSize="14sp" />
+
+    </LinearLayout>
+
+    <!-- The whole list scrolls when a day is expanded. -->
     <ScrollView
         android:id="@+id/daysScroll"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginTop="12dp"
-        android:layout_marginBottom="8dp"
         android:fillViewport="true"
-        app:layout_constraintTop_toBottomOf="@id/forecastSubtitle"
-        app:layout_constraintBottom_toTopOf="@id/backButton"
+        android:clipToPadding="false"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="16dp"
+        app:layout_constraintTop_toBottomOf="@id/forecastHeader"
+        app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
 
-        <!-- BeachActivity adds the five day fragments here. -->
+        <!-- Keep this ID: BeachActivity puts its five fragments here. -->
         <LinearLayout
             android:id="@+id/daysContainer"
             android:layout_width="match_parent"
@@ -55,16 +81,5 @@
             android:orientation="vertical" />
 
     </ScrollView>
-
-    <Button
-        android:id="@+id/backButton"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:minHeight="48dp"
-        android:text="Back"
-        android:textAllCaps="false"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

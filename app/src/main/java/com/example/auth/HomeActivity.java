@@ -125,6 +125,8 @@ public class HomeActivity extends AppCompatActivity {
 
             openLogin();
         });
+
+        HomeScreenStyle.apply(this);
     }
 
     @Override

@@ -1,14 +1,15 @@
 package com.example.auth;
 
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -22,21 +23,27 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
-// One instance of this fragment displays one forecast day.
 public class ForecastDayFragment extends Fragment {
 
+    // These colors are used throughout the forecast cards.
+    private static final int INK = Color.rgb(16, 57, 75);
+    private static final int MUTED = Color.rgb(75, 99, 111);
+    private static final int BLUE = Color.rgb(0, 102, 141);
+    private static final int PALE_BLUE = Color.rgb(230, 246, 250);
+    private static final int LINE = Color.rgb(208, 223, 228);
     private static final String MISSING = "—";
-    private static final int DARK_BLUE = Color.rgb(18, 57, 82);
-    private static final int LIGHT_BLUE = Color.rgb(225, 241, 250);
 
-    private static final DateTimeFormatter DATE_FORMAT =
-            DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH);
+    private static final ZoneId ISRAEL_TIME = ZoneId.of("Asia/Jerusalem");
 
-    // Each heading and the values below it use the same width.
-    private static final int[] WIDTHS = {64, 80, 76, 90, 105, 95};
+    private static final DateTimeFormatter WEEKDAY =
+            DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH);
+
+    private static final DateTimeFormatter DATE =
+            DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
 
     private static final String[] WIND_LABELS =
             {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
@@ -44,20 +51,27 @@ public class ForecastDayFragment extends Fragment {
     private static final String[] WIND_ARROWS =
             {"↓", "↙", "←", "↖", "↑", "↗", "→", "↘"};
 
-    private Button dayButton;
-    private LinearLayout details;
-    private JSONArray rows;
-    private String summary;
+    // Put wind beside wave height so the most useful columns appear first.
+    private static final String[] HEADINGS =
+            {"Time", "Waves", "Wind", "Period", "Swell dir.", "Swell energy"};
 
-    // BeachActivity calls this to give a new fragment its date and hourly rows.
-    // Arguments also allow Android to restore the data after screen rotation.
+    private static final int[] WIDTHS = {58, 70, 100, 66, 82, 92};
+
+    private LinearLayout card;
+    private LinearLayout dayHeader;
+    private LinearLayout details;
+    private TextView expandArrow;
+    private JSONArray rows;
+    private String accessibleSummary;
+
+    // BeachActivity uses this method to create one card per date.
     public static ForecastDayFragment newInstance(String date, JSONArray dayRows) {
         ForecastDayFragment fragment = new ForecastDayFragment();
 
-        Bundle arguments = new Bundle();
-        arguments.putString("date", date);
-        arguments.putString("rows", dayRows.toString());
-        fragment.setArguments(arguments);
+        Bundle args = new Bundle();
+        args.putString("date", date);
+        args.putString("rows", dayRows.toString());
+        fragment.setArguments(args);
 
         return fragment;
     }
@@ -79,56 +93,85 @@ public class ForecastDayFragment extends Fragment {
             rows = new JSONArray();
         }
 
-        // Build a white card containing a day button and an expandable table.
-        LinearLayout card = new LinearLayout(requireContext());
+        card = new LinearLayout(requireContext());
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(2), dp(2), dp(2), dp(2));
+        card.setClipToOutline(true);
 
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        cardParams.bottomMargin = dp(8);
+        cardParams.bottomMargin = dp(9);
         card.setLayoutParams(cardParams);
 
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(Color.WHITE);
-        background.setCornerRadius(dp(10));
-        background.setStroke(dp(1), Color.rgb(198, 218, 230));
-        card.setBackground(background);
+        // The entire header is tappable, including the date and wave height.
+        dayHeader = new LinearLayout(requireContext());
+        dayHeader.setOrientation(LinearLayout.HORIZONTAL);
+        dayHeader.setGravity(Gravity.CENTER_VERTICAL);
+        dayHeader.setMinimumHeight(dp(70));
+        dayHeader.setPadding(dp(14), dp(9), dp(12), dp(9));
+        dayHeader.setFocusable(true);
+        dayHeader.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(Color.rgb(218, 237, 242)), null, null
+        ));
+        card.addView(dayHeader);
 
-        // The summary button stays visible when the hourly table is closed.
-        dayButton = new Button(requireContext());
-        dayButton.setAllCaps(false);
-        dayButton.setTextColor(DARK_BLUE);
-        dayButton.setTextSize(16);
-        dayButton.setMinHeight(dp(52));
-        dayButton.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        dayButton.setPadding(dp(12), dp(6), dp(12), dp(6));
-        dayButton.setBackgroundColor(Color.TRANSPARENT);
-        card.addView(dayButton);
+        LocalDate forecastDate = LocalDate.parse(getForecastDate());
+        String dayName = getDayName(forecastDate);
+        String dateLabel = forecastDate.format(DATE);
 
-        String dateLabel = LocalDate.parse(getForecastDate()).format(DATE_FORMAT);
-        summary = dateLabel + "   ·   " + getWaveSummary();
+        // The date takes the available space on the left.
+        LinearLayout dateGroup = new LinearLayout(requireContext());
+        dateGroup.setOrientation(LinearLayout.VERTICAL);
+        dayHeader.addView(dateGroup, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        ));
+
+        dateGroup.addView(label(dayName, 17, INK, true));
+        dateGroup.addView(label(dateLabel, 13, MUTED, false));
+
+        // On the right, show the range from this day's combined wave forecasts.
+        String waveRange = getWaveRange();
+
+        LinearLayout waveGroup = new LinearLayout(requireContext());
+        waveGroup.setOrientation(LinearLayout.VERTICAL);
+        waveGroup.setGravity(Gravity.END);
+        dayHeader.addView(waveGroup);
+
+        waveGroup.addView(label(waveRange, 19, BLUE, true));
+        waveGroup.addView(label("Wave height", 12, MUTED, false));
+
+        expandArrow = label("▾", 18, BLUE, true);
+        expandArrow.setPadding(dp(10), 0, 0, 0);
+        dayHeader.addView(expandArrow);
 
         details = new LinearLayout(requireContext());
         details.setOrientation(LinearLayout.VERTICAL);
         card.addView(details);
 
-        // The activity tracks which day is open, so tapping this card can
-        // also close the previously opened card.
+        accessibleSummary = dayName + ", " + dateLabel + ", waves " + waveRange;
+
         BeachActivity activity = (BeachActivity) requireActivity();
-        dayButton.setOnClickListener(view ->
+        dayHeader.setOnClickListener(view ->
                 activity.toggleForecastDay(getForecastDate()));
 
         setExpanded(activity.isDayExpanded(getForecastDate()));
         return card;
     }
 
-    // Find the lowest and highest wave heights among this day's displayed hours.
-    private String getWaveSummary() {
-        double minimum = Double.POSITIVE_INFINITY;
-        double maximum = Double.NEGATIVE_INFINITY;
+    // Use the beach's time zone so "Today" matches the forecast dates.
+    private String getDayName(LocalDate date) {
+        LocalDate today = LocalDate.now(ISRAEL_TIME);
+
+        if (date.equals(today)) return "Today";
+        if (date.equals(today.plusDays(1))) return "Tomorrow";
+
+        return date.format(WEEKDAY);
+    }
+
+    private String getWaveRange() {
+        double low = Double.POSITIVE_INFINITY;
+        double high = Double.NEGATIVE_INFINITY;
 
         for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.optJSONObject(i);
@@ -136,30 +179,30 @@ public class ForecastDayFragment extends Fragment {
 
             double height = row.optDouble("height", Double.NaN);
             if (Double.isFinite(height)) {
-                minimum = Math.min(minimum, height);
-                maximum = Math.max(maximum, height);
+                low = Math.min(low, height);
+                high = Math.max(high, height);
             }
         }
 
-        if (!Double.isFinite(minimum)) return "Waves " + MISSING;
+        if (!Double.isFinite(low)) return MISSING;
 
-        String low = String.format(Locale.US, "%.1f", minimum);
-        String high = String.format(Locale.US, "%.1f", maximum);
+        String minimum = String.format(Locale.US, "%.1f", low);
+        String maximum = String.format(Locale.US, "%.1f", high);
 
-        if (low.equals(high)) return "Waves " + low + " m";
-        return "Waves " + low + "–" + high + " m";
+        if (minimum.equals(maximum)) return minimum + " m";
+        return minimum + "–" + maximum + " m";
     }
 
+    // BeachActivity calls this for every card when the selected day changes.
     public void setExpanded(boolean expanded) {
-        if (dayButton == null || details == null) return;
+        if (dayHeader == null) return;
 
-        dayButton.setText(summary + (expanded ? "   ▴" : "   ▾"));
-        dayButton.setContentDescription(
-                summary + (expanded ? ", collapse hourly forecast"
-                        : ", expand hourly forecast")
-        );
+        card.setBackground(rounded(Color.WHITE, expanded ? BLUE : LINE, 14));
+        expandArrow.setText(expanded ? "▴" : "▾");
+        dayHeader.setContentDescription(accessibleSummary
+                + (expanded ? ", collapse hourly forecast" : ", expand hourly forecast"));
 
-        // Create the table on the first tap. Later taps reuse the same table.
+        // Build each table once. Further taps just show or hide it.
         if (expanded && details.getChildCount() == 0) {
             buildHourlyTable();
         }
@@ -168,79 +211,95 @@ public class ForecastDayFragment extends Fragment {
     }
 
     private void buildHourlyTable() {
-        // Swipe sideways inside the open card to see its remaining columns.
+        // The table can scroll sideways independently of the vertical day list.
         HorizontalScrollView scroll = new HorizontalScrollView(requireContext());
+        scroll.setFillViewport(true);
+        scroll.setHorizontalScrollBarEnabled(true);
         details.addView(scroll);
 
         LinearLayout table = new LinearLayout(requireContext());
         table.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(table);
 
-        addTableRow(table, new String[]{
-                "Time", "Waves", "Period", "Swell dir.", "Wind", "Swell energy"
-        }, true, -1);
+        LinearLayout heading = new LinearLayout(requireContext());
+        heading.setBackgroundColor(PALE_BLUE);
+        table.addView(heading);
+
+        for (int column = 0; column < HEADINGS.length; column++) {
+            addCell(heading, HEADINGS[column], column, true);
+        }
 
         for (int i = 0; i < rows.length(); i++) {
-            JSONObject row = rows.optJSONObject(i);
-            if (row == null) continue;
+            JSONObject data = rows.optJSONObject(i);
+            if (data == null) continue;
 
-            double speed = row.optDouble("windSpeed", Double.NaN);
-            double direction = row.optDouble("windDirection", Double.NaN);
+            LinearLayout row = new LinearLayout(requireContext());
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackgroundColor(i % 2 == 0
+                    ? Color.WHITE : Color.rgb(246, 250, 251));
+            table.addView(row);
 
-            int roundedSpeed = Double.isFinite(speed) ? (int) Math.round(speed) : -1;
-            String windText = roundedSpeed < 0 ? MISSING : roundedSpeed + " km/h";
-
-            if (Double.isFinite(direction)) {
-                // Wind direction is measured in degrees. Round to the nearest
-                // of eight compass directions, each covering 45 degrees.
-                int sector = Math.floorMod((int) Math.round(direction / 45.0), 8);
-                windText += "\n" + WIND_LABELS[sector] + " " + WIND_ARROWS[sector];
-            }
-
-            addTableRow(table, new String[]{
-                    row.optString("hour", MISSING),
-                    formatValue(row, "height", "%.1f m"),
-                    formatValue(row, "period", "%.1f s"),
-                    formatValue(row, "swellDirection", "%.0f°"),
-                    windText,
-                    MISSING  // Swell energy is not calculated in this version.
-            }, false, roundedSpeed);
+            addCell(row, data.optString("hour", MISSING), 0, false);
+            addCell(row, formatValue(data, "height", "%.1f m"), 1, false);
+            addWindCell(row, data);
+            addCell(row, formatValue(data, "period", "%.1f s"), 3, false);
+            addCell(row, formatValue(data, "swellDirection", "%.0f°"), 4, false);
+            addCell(row, MISSING, 5, false);
         }
     }
 
-    private void addTableRow(
-            LinearLayout table, String[] values, boolean heading, int windSpeed
+    private void addCell(
+            LinearLayout row, String value, int column, boolean heading
     ) {
-        LinearLayout line = new LinearLayout(requireContext());
-        line.setOrientation(LinearLayout.HORIZONTAL);
-        table.addView(line);
+        boolean emphasize = !heading && column == 1;
+        int color = heading ? MUTED : (emphasize ? BLUE : INK);
 
-        for (int column = 0; column < values.length; column++) {
-            TextView cell = new TextView(requireContext());
-            cell.setLayoutParams(new LinearLayout.LayoutParams(
-                    dp(WIDTHS[column]), dp(heading ? 42 : 52)
-            ));
-            cell.setGravity(Gravity.CENTER);
-            cell.setTextSize(14);
-            cell.setTextColor(DARK_BLUE);
-            cell.setText(values[column]);
+        TextView cell = label(value, heading ? 12 : 14, color, heading || emphasize);
+        cell.setGravity(Gravity.CENTER);
+        cell.setMinimumHeight(dp(heading ? 40 : 52));
+        row.addView(cell, new LinearLayout.LayoutParams(
+                dp(WIDTHS[column]), ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+    }
 
-            if (heading) {
-                cell.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-                cell.setBackgroundColor(LIGHT_BLUE);
-            } else if (column == 4 && windSpeed >= 0) {
-                // The wind column changes color as wind speed increases.
-                if (windSpeed <= 10) {
-                    cell.setBackgroundColor(Color.rgb(204, 241, 210));
-                } else if (windSpeed <= 18) {
-                    cell.setBackgroundColor(Color.rgb(255, 224, 180));
-                } else {
-                    cell.setBackgroundColor(Color.rgb(255, 201, 198));
-                }
+    private void addWindCell(LinearLayout row, JSONObject data) {
+        double speed = data.optDouble("windSpeed", Double.NaN);
+        double direction = data.optDouble("windDirection", Double.NaN);
+
+        String text = MISSING;
+        int background = Color.rgb(234, 239, 241);
+
+        if (Double.isFinite(speed)) {
+            int roundedSpeed = (int) Math.round(speed);
+            text = roundedSpeed + " km/h";
+
+            if (roundedSpeed <= 10) {
+                background = Color.rgb(215, 240, 226);
+            } else if (roundedSpeed <= 18) {
+                background = Color.rgb(255, 235, 200);
+            } else {
+                background = Color.rgb(251, 216, 212);
             }
-
-            line.addView(cell);
         }
+
+        if (Double.isFinite(direction)) {
+            int sector = Math.floorMod((int) Math.round(direction / 45.0), 8);
+            text += "\n" + WIND_LABELS[sector] + " " + WIND_ARROWS[sector];
+        }
+
+        // The colored label sits inside a fixed-width column for alignment.
+        LinearLayout holder = new LinearLayout(requireContext());
+        holder.setGravity(Gravity.CENTER);
+        holder.setMinimumHeight(dp(52));
+        row.addView(holder, new LinearLayout.LayoutParams(
+                dp(WIDTHS[2]), ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        TextView wind = label(text, 12, INK, true);
+        wind.setGravity(Gravity.CENTER);
+        wind.setPadding(dp(7), dp(3), dp(7), dp(3));
+        wind.setBackground(rounded(background, background, 7));
+        holder.addView(wind);
     }
 
     private String formatValue(JSONObject row, String key, String pattern) {
@@ -250,7 +309,26 @@ public class ForecastDayFragment extends Fragment {
                 : MISSING;
     }
 
-    // Convert layout sizes from dp to pixels for this phone.
+    private TextView label(String text, int size, int color, boolean bold) {
+        TextView view = new TextView(requireContext());
+        view.setText(text);
+        view.setTextSize(size);
+        view.setTextColor(color);
+
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+
+        return view;
+    }
+
+    // Draw rounded backgrounds in Java without additional drawable files.
+    private GradientDrawable rounded(int fill, int border, int radiusDp) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(fill);
+        drawable.setCornerRadius(dp(radiusDp));
+        drawable.setStroke(dp(1), border);
+        return drawable;
+    }
+
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
@@ -258,7 +336,9 @@ public class ForecastDayFragment extends Fragment {
     @Override
     public void onDestroyView() {
         super.onDestroyView();
-        dayButton = null;
+        card = null;
+        dayHeader = null;
         details = null;
+        expandArrow = null;
     }
 }
