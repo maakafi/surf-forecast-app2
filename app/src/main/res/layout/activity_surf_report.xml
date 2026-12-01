@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/main"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#F1F6F8"
+    android:fillViewport="true"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <!-- Return to the same beach forecast. -->
+        <Button
+            android:id="@+id/reportBackButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:background="?attr/selectableItemBackground"
+            android:text="‹  Back"
+            android:textAllCaps="false"
+            android:textColor="#00696D" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Report conditions"
+            android:textColor="#10394B"
+            android:textSize="28sp"
+            android:textStyle="bold" />
+
+        <!-- Java displays the beach that the surfer selected. -->
+        <TextView
+            android:id="@+id/reportBeachName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textColor="#00696D"
+            android:textSize="20sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="When did you surf?"
+            android:textColor="#10394B"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <!-- Tap the date and time to change them to the session start. -->
+        <Button
+            android:id="@+id/sessionTimeButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:textAllCaps="false" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:labelFor="@id/observedWaveHeight"
+            android:text="How high were the wave faces?"
+            android:textColor="#10394B"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <!-- Use metres so reports from different surfers use the same unit. -->
+        <EditText
+            android:id="@+id/observedWaveHeight"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:hint="Height in metres, e.g. 0.8"
+            android:inputType="numberDecimal"
+            android:singleLine="true" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="How was the water surface?"
+            android:textColor="#10394B"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <!-- A RadioGroup lets the surfer choose one surface condition. -->
+        <RadioGroup
+            android:id="@+id/surfaceConditions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <RadioButton
+                android:id="@+id/surfaceGlassy"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="Glassy" />
+
+            <RadioButton
+                android:id="@+id/surfaceSlightChop"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="Slightly choppy" />
+
+            <RadioButton
+                android:id="@+id/surfaceChoppy"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="Choppy" />
+
+        </RadioGroup>
+    </LinearLayout>
+</ScrollView>

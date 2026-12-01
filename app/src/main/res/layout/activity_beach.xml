@@ -8,7 +8,7 @@
     android:background="#F1F6F8"
     android:fitsSystemWindows="true">
 
-    <!-- The header contains the beach name and the navigation button. -->
+    <!-- BeachActivity fills in the beach name and forecast subtitle. -->
     <LinearLayout
         android:id="@+id/forecastHeader"
         android:layout_width="0dp"
@@ -46,7 +46,6 @@
             android:textColor="#FFFFFF"
             android:textSize="30sp" />
 
-        <!-- BeachActivity updates this after the forecast loads. -->
         <TextView
             android:id="@+id/forecastSubtitle"
             android:layout_width="match_parent"
@@ -57,7 +56,25 @@
 
     </LinearLayout>
 
-    <!-- The whole list scrolls when a day is expanded. -->
+    <!-- This button will open the surf report form for the selected beach. -->
+    <Button
+        android:id="@+id/reportConditionsButton"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:layout_marginStart="14dp"
+        android:layout_marginEnd="14dp"
+        android:layout_marginTop="10dp"
+        android:text="Report conditions"
+        android:textAllCaps="false"
+        android:textColor="#FFFFFF"
+        android:textSize="16sp"
+        app:backgroundTint="#00696D"
+        app:layout_constraintTop_toBottomOf="@id/forecastHeader"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- The forecast scrolls below the report button. -->
     <ScrollView
         android:id="@+id/daysScroll"
         android:layout_width="0dp"
@@ -68,12 +85,12 @@
         android:paddingEnd="14dp"
         android:paddingTop="14dp"
         android:paddingBottom="16dp"
-        app:layout_constraintTop_toBottomOf="@id/forecastHeader"
+        app:layout_constraintTop_toBottomOf="@id/reportConditionsButton"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
 
-        <!-- Keep this ID: BeachActivity puts its five fragments here. -->
+        <!-- BeachActivity adds the five daily forecast fragments here. -->
         <LinearLayout
             android:id="@+id/daysContainer"
             android:layout_width="match_parent"
