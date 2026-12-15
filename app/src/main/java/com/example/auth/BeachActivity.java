@@ -3,11 +3,16 @@ package com.example.auth;
 import android.content.Intent;
 import android.os.Bundle;
 import android.util.Log;
+import android.widget.Button;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
+
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -19,18 +24,21 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TimeZone;
 
 public class BeachActivity extends AppCompatActivity {
 
     private static final String TAG = "SurfCast";
     private static final int FORECAST_DAYS = 5;
 
-    // Open-Meteo's identifiers for the four wave models.
     private static final String[] WAVE_MODELS = {
             "ecmwf_wam025",
             "ncep_gfswave025",
@@ -38,19 +46,20 @@ public class BeachActivity extends AppCompatActivity {
             "meteofrance_wave"
     };
 
-    // The API returns hourly data. Each day card displays these six hours.
     private static final List<String> DISPLAY_HOURS = Arrays.asList(
             "06:00", "09:00", "12:00", "15:00", "18:00", "21:00"
     );
 
     private TextView subtitle;
-
-    // A null date means that all the forecast cards are closed.
+    private PersonalWaveForecast personalForecast;
     private String expandedDate;
 
-    // If data arrives while the screen is in the background, keep it here
-    // until Android allows the activity to add its fragments.
-    private Map<String, JSONArray> pendingDays;
+    // These rows always contain the original model averages.
+    // Each display update starts from these rows, so a correction is applied once.
+    private final Map<String, JSONArray> originalDays = new LinkedHashMap<>();
+
+    // Remember which correction the current day cards are displaying.
+    private double displayedCorrection = Double.NaN;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -58,42 +67,96 @@ public class BeachActivity extends AppCompatActivity {
         setContentView(R.layout.activity_beach);
 
         TextView beachTitle = findViewById(R.id.beachTitle);
+        Button reportButton = findViewById(R.id.reportConditionsButton);
         subtitle = findViewById(R.id.forecastSubtitle);
 
         findViewById(R.id.backButton).setOnClickListener(view -> finish());
 
-        if (savedInstanceState != null) {
-            expandedDate = savedInstanceState.getString("expandedDate");
-        }
-
-        // Both SurfSpotsActivity and the favorite-beach button send this name.
+        // Both the map and the favourite-beach button send the beach name.
         String beachName = getIntent().getStringExtra("beachName");
         beachTitle.setText(beachName == null ? "Beach Forecast" : beachName);
 
         String coordinates = getBeachCoordinates(beachName);
-
         if (coordinates == null) {
+            reportButton.setEnabled(false);
             subtitle.setText("Choose a beach from Surf Spots.");
             return;
         }
 
-        // Android restores the existing day fragments after screen rotation.
-        // Reuse them so that each date appears only once.
-        if (getSupportFragmentManager()
-                .findFragmentById(R.id.daysContainer) != null) {
-            subtitle.setText("Tap a day to see its hourly forecast");
-            return;
+        // Personal reports belong to one signed-in user at one beach.
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        if (user != null) {
+            personalForecast = new PersonalWaveForecast(this, user.getUid(), beachName);
+        }
+
+        reportButton.setOnClickListener(view -> {
+            Intent intent = new Intent(BeachActivity.this, SurfReportActivity.class);
+            intent.putExtra(SurfReportActivity.EXTRA_BEACH_NAME, beachName);
+            startActivity(intent);
+        });
+
+        if (savedInstanceState != null) {
+            expandedDate = savedInstanceState.getString("expandedDate");
+
+            // Restore original rows after rotation so they can still be personalized.
+            Bundle rows = savedInstanceState.getBundle("originalRows");
+            List<String> dates = savedInstanceState.getStringArrayList("forecastDates");
+
+            if (rows != null && dates != null) {
+                try {
+                    for (String date : dates) {
+                        originalDays.put(date, new JSONArray(rows.getString(date)));
+                    }
+                } catch (JSONException error) {
+                    originalDays.clear();
+                    Log.w(TAG, "Could not restore forecast rows", error);
+                }
+            }
+
+            if (!originalDays.isEmpty()) {
+                // Android also restores our existing ForecastDayFragments.
+                if (getSupportFragmentManager()
+                        .findFragmentByTag("forecast-" + dates.get(0)) != null) {
+                    displayedCorrection = savedInstanceState.getDouble(
+                            "displayedCorrection", Double.NaN
+                    );
+                }
+                return;
+            }
         }
 
         subtitle.setText("Loading 5-day forecast…");
-
-        // Run the network requests on a background thread.
         new Thread(() -> loadForecast(coordinates)).start();
     }
 
-    // ForecastDayFragment calls this when its day button is tapped.
+    @Override
+    protected void onResumeFragments() {
+        super.onResumeFragments();
+
+        // Runs when returning from SurfReportActivity. If the saved report
+        // changed the personal correction, refresh the cards immediately.
+        displayForecast();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString("expandedDate", expandedDate);
+        outState.putDouble("displayedCorrection", displayedCorrection);
+
+        Bundle rows = new Bundle();
+        for (Map.Entry<String, JSONArray> entry : originalDays.entrySet()) {
+            rows.putString(entry.getKey(), entry.getValue().toString());
+        }
+
+        outState.putBundle("originalRows", rows);
+        outState.putStringArrayList(
+                "forecastDates", new java.util.ArrayList<>(originalDays.keySet())
+        );
+    }
+
+    // Your existing ForecastDayFragment calls these two methods.
     public void toggleForecastDay(String date) {
-        // Tapping the open day closes it. Tapping another day opens that one.
         expandedDate = date.equals(expandedDate) ? null : date;
 
         for (Fragment fragment : getSupportFragmentManager().getFragments()) {
@@ -108,23 +171,8 @@ public class BeachActivity extends AppCompatActivity {
         return date.equals(expandedDate);
     }
 
-    @Override
-    protected void onSaveInstanceState(Bundle outState) {
-        super.onSaveInstanceState(outState);
-        outState.putString("expandedDate", expandedDate);
-    }
-
-    @Override
-    protected void onResumeFragments() {
-        super.onResumeFragments();
-        displayPendingDays();
-    }
-
-    // Match the selected beach to its approximate coastal coordinates.
     private String getBeachCoordinates(String beachName) {
-        if (beachName == null) {
-            return null;
-        }
+        if (beachName == null) return null;
 
         switch (beachName) {
             case "Haifa - Carmel":
@@ -153,13 +201,13 @@ public class BeachActivity extends AppCompatActivity {
     }
 
     private void loadForecast(String coordinates) {
-        // Use the same beach, dates and Israel time zone for waves and wind.
+        // Unix timestamps match the wind, waves, and surf report to the same hour.
         String query = "?" + coordinates
                 + "&timezone=Asia%2FJerusalem"
+                + "&timeformat=unixtime"
                 + "&forecast_days=" + FORECAST_DAYS;
 
         try {
-            // One marine request downloads all four wave models.
             String marineUrl = "https://marine-api.open-meteo.com/v1/marine"
                     + query
                     + "&cell_selection=sea"
@@ -169,48 +217,45 @@ public class BeachActivity extends AppCompatActivity {
             JSONObject sea = fetchHourlyForecast(marineUrl);
             JSONArray times = sea.getJSONArray("time");
 
-            // Each model has its own wave-height array. The same index in
-            // every array represents the same forecast date and hour.
             JSONArray[] heightsByModel = new JSONArray[WAVE_MODELS.length];
-
-            for (int model = 0; model < WAVE_MODELS.length; model++) {
-                String fieldName = "wave_height_" + WAVE_MODELS[model];
-                heightsByModel[model] = sea.optJSONArray(fieldName);
+            for (int i = 0; i < WAVE_MODELS.length; i++) {
+                heightsByModel[i] = sea.optJSONArray("wave_height_" + WAVE_MODELS[i]);
             }
 
-            // GFS supplies the period and direction displayed in the table.
             JSONArray periods = sea.optJSONArray("wave_period_ncep_gfswave025");
             JSONArray swellDirections =
                     sea.optJSONArray("swell_wave_direction_ncep_gfswave025");
 
-            Map<String, double[]> windByTime = loadWind(query);
-
-            // Group hourly rows by date and preserve the API's chronological order.
+            Map<Long, double[]> windByTime = loadWind(query);
             Map<String, JSONArray> days = new LinkedHashMap<>();
+            JSONObject originalPredictions = new JSONObject();
+
+            // Display times in Israel, even if the phone uses another time zone.
+            TimeZone israel = TimeZone.getTimeZone("Asia/Jerusalem");
+            SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+            SimpleDateFormat hourFormat = new SimpleDateFormat("HH:mm", Locale.US);
+            dateFormat.setTimeZone(israel);
+            hourFormat.setTimeZone(israel);
 
             for (int i = 0; i < times.length(); i++) {
-                String timestamp = times.getString(i);
-                int separator = timestamp.indexOf('T');
+                long seconds = times.getLong(i);
+                long millis = seconds * 1000L;
+                double height = averageWaveHeight(heightsByModel, i);
 
-                if (separator < 0) {
-                    continue;
+                // Save every forecast hour for report matching, including
+                // hours between the six times shown on a day card.
+                if (Double.isFinite(height)) {
+                    originalPredictions.put(Long.toString(millis), height);
                 }
 
-                // Example: "2026-11-29T09:00" becomes "2026-11-29" and "09:00".
-                String date = timestamp.substring(0, separator);
-                String hour = timestamp.substring(separator + 1);
+                Date instant = new Date(millis);
+                String hour = hourFormat.format(instant);
+                if (!DISPLAY_HOURS.contains(hour)) continue;
 
-                if (!DISPLAY_HOURS.contains(hour)) {
-                    continue;
-                }
-
+                String date = dateFormat.format(instant);
                 JSONObject row = new JSONObject();
                 row.put("hour", hour);
-
-                // Keep the key "height": your fragment already uses it for
-                // both the hourly Waves column and the day card's range.
-                double averageHeight = averageWaveHeight(heightsByModel, i);
-                putNumber(row, "height", averageHeight);
+                putNumber(row, "height", height);
 
                 if (periods != null) {
                     putNumber(row, "period", periods.optDouble(i, Double.NaN));
@@ -221,9 +266,7 @@ public class BeachActivity extends AppCompatActivity {
                             swellDirections.optDouble(i, Double.NaN));
                 }
 
-                // The full timestamp matches the wind to the correct day and hour.
-                double[] wind = windByTime.get(timestamp);
-
+                double[] wind = windByTime.get(seconds);
                 if (wind != null) {
                     putNumber(row, "windSpeed", wind[0]);
                     putNumber(row, "windDirection", wind[1]);
@@ -232,23 +275,30 @@ public class BeachActivity extends AppCompatActivity {
                 days.computeIfAbsent(date, key -> new JSONArray()).put(row);
             }
 
-            if (days.isEmpty()) {
-                throw new IOException("No forecast hours returned");
-            }
+            if (days.isEmpty()) throw new IOException("No forecast hours returned");
 
-            // Fragments must be added on the main Android thread.
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) {
-                    return;
+                if (isFinishing() || isDestroyed()) return;
+
+                if (personalForecast != null) {
+                    try {
+                        // The helper keeps predictions for hours still in the future.
+                        personalForecast.rememberForecasts(
+                                originalPredictions, System.currentTimeMillis()
+                        );
+                    } catch (JSONException error) {
+                        Log.w(TAG, "Could not save original predictions", error);
+                    }
                 }
 
-                pendingDays = days;
-                displayPendingDays();
+                originalDays.clear();
+                originalDays.putAll(days);
+                displayedCorrection = Double.NaN;
+                displayForecast();
             });
 
         } catch (IOException | JSONException error) {
             Log.e(TAG, "Could not load beach forecast", error);
-
             runOnUiThread(() -> {
                 if (!isFinishing() && !isDestroyed()) {
                     subtitle.setText(
@@ -259,36 +309,23 @@ public class BeachActivity extends AppCompatActivity {
         }
     }
 
-    // Calculate one wave height for one forecast hour.
-    // Example: (0.6 + 0.8 + 0.9 + 0.9) / 4 = 0.8 metres.
-    private double averageWaveHeight(JSONArray[] heightsByModel, int hourIndex) {
-        double totalHeight = 0;
-        int availableModels = 0;
+    private double averageWaveHeight(JSONArray[] heightsByModel, int index) {
+        double total = 0;
+        int count = 0;
 
         for (JSONArray heights : heightsByModel) {
-            if (heights == null) {
-                continue;
-            }
+            if (heights == null) continue;
 
-            double height = heights.optDouble(hourIndex, Double.NaN);
-
-            // Zero metres is a valid reading. Ignore missing or invalid values.
+            double height = heights.optDouble(index, Double.NaN);
             if (Double.isFinite(height) && height >= 0) {
-                totalHeight += height;
-                availableModels++;
+                total += height;
+                count++;
             }
         }
 
-        // If three models returned a value, divide by three.
-        // If none returned a value, the fragment displays a dash.
-        if (availableModels == 0) {
-            return Double.NaN;
-        }
-
-        return totalHeight / availableModels;
+        return count == 0 ? Double.NaN : total / count;
     }
 
-    // Only save valid numbers in JSON. The fragment handles missing keys.
     private void putNumber(JSONObject row, String key, double value)
             throws JSONException {
         if (Double.isFinite(value)) {
@@ -296,35 +333,68 @@ public class BeachActivity extends AppCompatActivity {
         }
     }
 
-    private void displayPendingDays() {
-        if (pendingDays == null || getSupportFragmentManager().isStateSaved()) {
-            return;
+    private void displayForecast() {
+        FragmentManager manager = getSupportFragmentManager();
+        if (originalDays.isEmpty() || manager.isStateSaved()) return;
+
+        double correction = personalForecast == null
+                ? 0.0 : personalForecast.correctionMetres();
+
+        if (Math.abs(correction) < 0.005) {
+            subtitle.setText("Tap a day to see its hourly forecast");
+        } else {
+            subtitle.setText(String.format(
+                    Locale.getDefault(),
+                    "Your wave adjustment: %+.2f m · Tap a day",
+                    correction
+            ));
         }
 
-        FragmentTransaction transaction =
-                getSupportFragmentManager().beginTransaction();
+        // Reuse the cards when the correction is already up to date.
+        if (Double.compare(correction, displayedCorrection) == 0) return;
 
-        // Add one ForecastDayFragment for each date.
-        for (Map.Entry<String, JSONArray> entry : pendingDays.entrySet()) {
-            String date = entry.getKey();
+        FragmentTransaction transaction = manager.beginTransaction();
 
-            ForecastDayFragment dayFragment =
-                    ForecastDayFragment.newInstance(date, entry.getValue());
-
-            transaction.add(
-                    R.id.daysContainer,
-                    dayFragment,
-                    "forecast-" + date
-            );
+        for (Fragment fragment : manager.getFragments()) {
+            if (fragment instanceof ForecastDayFragment) {
+                transaction.remove(fragment);
+            }
         }
 
-        transaction.commit();
-        pendingDays = null;
-        subtitle.setText("Tap a day to see its hourly forecast");
+        try {
+            for (Map.Entry<String, JSONArray> entry : originalDays.entrySet()) {
+                String date = entry.getKey();
+
+                // Copy the rows before changing height. This preserves the original
+                // prediction used to compare against future surf reports.
+                JSONArray displayRows = new JSONArray(entry.getValue().toString());
+
+                for (int i = 0; i < displayRows.length(); i++) {
+                    JSONObject row = displayRows.getJSONObject(i);
+                    double original = row.optDouble("height", Double.NaN);
+
+                    if (Double.isFinite(original)) {
+                        row.put("height", Math.max(0.0, original + correction));
+                    }
+                }
+
+                ForecastDayFragment fragment =
+                        ForecastDayFragment.newInstance(date, displayRows);
+
+                transaction.add(R.id.daysContainer, fragment, "forecast-" + date);
+            }
+
+            transaction.commit();
+            displayedCorrection = correction;
+
+        } catch (JSONException error) {
+            Log.e(TAG, "Could not display day cards", error);
+            subtitle.setText("Could not display the forecast.");
+        }
     }
 
-    private Map<String, double[]> loadWind(String query) {
-        Map<String, double[]> windByTime = new HashMap<>();
+    private Map<Long, double[]> loadWind(String query) {
+        Map<Long, double[]> windByTime = new HashMap<>();
 
         String windUrl = "https://api.open-meteo.com/v1/forecast"
                 + query
@@ -333,27 +403,23 @@ public class BeachActivity extends AppCompatActivity {
 
         try {
             JSONObject wind = fetchHourlyForecast(windUrl);
-
             JSONArray times = wind.getJSONArray("time");
             JSONArray speeds = wind.getJSONArray("wind_speed_10m");
             JSONArray directions = wind.getJSONArray("wind_direction_10m");
 
             for (int i = 0; i < times.length(); i++) {
-                // Index 0 holds speed in km/h. Index 1 holds direction in degrees.
-                windByTime.put(times.getString(i), new double[]{
+                windByTime.put(times.getLong(i), new double[]{
                         speeds.optDouble(i, Double.NaN),
                         directions.optDouble(i, Double.NaN)
                 });
             }
         } catch (IOException | JSONException error) {
-            // The wave forecast can still display if the wind request fails.
             Log.w(TAG, "Could not load wind forecast", error);
         }
 
         return windByTime;
     }
 
-    // Download a response from Open-Meteo and return its "hourly" object.
     private JSONObject fetchHourlyForecast(String endpoint)
             throws IOException, JSONException {
 
@@ -364,20 +430,16 @@ public class BeachActivity extends AppCompatActivity {
             connection.setConnectTimeout(10000);
             connection.setReadTimeout(10000);
 
-            int responseCode = connection.getResponseCode();
-
-            if (responseCode != HttpURLConnection.HTTP_OK) {
-                throw new IOException("Forecast request returned HTTP " + responseCode);
+            int code = connection.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                throw new IOException("Forecast request returned HTTP " + code);
             }
 
             StringBuilder response = new StringBuilder();
 
             try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(
-                            connection.getInputStream(),
-                            StandardCharsets.UTF_8
-                    ))) {
-
+                    new InputStreamReader(connection.getInputStream(),
+                            StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     response.append(line);
@@ -385,7 +447,6 @@ public class BeachActivity extends AppCompatActivity {
             }
 
             return new JSONObject(response.toString()).getJSONObject("hourly");
-
         } finally {
             connection.disconnect();
         }

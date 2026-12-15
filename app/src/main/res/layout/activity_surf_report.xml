@@ -115,5 +115,25 @@
                 android:text="Choppy" />
 
         </RadioGroup>
+        <Button
+            android:id="@+id/saveReportButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:minHeight="48dp"
+            android:text="Save surf report"
+            android:textAllCaps="false"
+            />
+        <Button
+            android:id="@+id/resetForecastButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:background="?attr/selectableItemBackground"
+            android:text="Reset my forecast"
+            android:textAllCaps="false"
+            android:textColor="#A33232"
+            />
     </LinearLayout>
 </ScrollView>
