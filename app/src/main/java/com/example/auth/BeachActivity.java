@@ -1,5 +1,6 @@
 package com.example.auth;
 
+import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.util.Log;
@@ -37,6 +38,8 @@ import java.util.TimeZone;
 public class BeachActivity extends AppCompatActivity {
 
     private static final String TAG = "SurfCast";
+    private static final String EXTRA_BEACH_ID = "beachId";
+    private static final String EXTRA_BEACH_NAME = "beachName";
     private static final int FORECAST_DAYS = 5;
 
     private static final String[] WAVE_MODELS = {
@@ -54,12 +57,28 @@ public class BeachActivity extends AppCompatActivity {
     private PersonalWaveForecast personalForecast;
     private String expandedDate;
 
-    // These rows always contain the original model averages.
-    // Each display update starts from these rows, so a correction is applied once.
+    // Keep the model averages and automatic estimates available even without reports.
+    // Personal surf estimates only go into copies made for display.
     private final Map<String, JSONArray> originalDays = new LinkedHashMap<>();
 
-    // Remember which correction the current day cards are displaying.
-    private double displayedCorrection = Double.NaN;
+    // Reuse the cards on rotation, and refresh them after a new surf report.
+    private String displayedCalibration;
+
+    // Home and Surf Spots can use this method when they switch to beach IDs.
+    public static Intent createIntent(Context context, Beach beach) {
+        return new Intent(context, BeachActivity.class)
+                .putExtra(EXTRA_BEACH_ID, beach.getId());
+    }
+
+    // The current Home and Surf Spots screens still send a beach name.
+    // Both an ID and a saved name lead to the same Beach object.
+    static Beach readBeach(Intent intent) {
+        String key = intent.getStringExtra(EXTRA_BEACH_ID);
+        if (key == null) {
+            key = intent.getStringExtra(EXTRA_BEACH_NAME);
+        }
+        return BeachRepository.find(key);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -72,26 +91,27 @@ public class BeachActivity extends AppCompatActivity {
 
         findViewById(R.id.backButton).setOnClickListener(view -> finish());
 
-        // Both the map and the favourite-beach button send the beach name.
-        String beachName = getIntent().getStringExtra("beachName");
-        beachTitle.setText(beachName == null ? "Beach Forecast" : beachName);
-
-        String coordinates = getBeachCoordinates(beachName);
-        if (coordinates == null) {
+        Beach beach = readBeach(getIntent());
+        if (beach == null) {
+            beachTitle.setText("Beach Forecast");
             reportButton.setEnabled(false);
             subtitle.setText("Choose a beach from Surf Spots.");
             return;
         }
 
-        // Personal reports belong to one signed-in user at one beach.
+        beachTitle.setText(beach.getName());
+
+        // Keep using the original display name for existing on-device reports.
         FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
         if (user != null) {
-            personalForecast = new PersonalWaveForecast(this, user.getUid(), beachName);
+            personalForecast = new PersonalWaveForecast(this, user.getUid(), beach.getName());
         }
 
         reportButton.setOnClickListener(view -> {
             Intent intent = new Intent(BeachActivity.this, SurfReportActivity.class);
-            intent.putExtra(SurfReportActivity.EXTRA_BEACH_NAME, beachName);
+            intent.putExtra(EXTRA_BEACH_ID, beach.getId());
+            // Keep the report form working while it still reads the name.
+            intent.putExtra(EXTRA_BEACH_NAME, beach.getName());
             startActivity(intent);
         });
 
@@ -99,7 +119,7 @@ public class BeachActivity extends AppCompatActivity {
             expandedDate = savedInstanceState.getString("expandedDate");
 
             // Restore original rows after rotation so they can still be personalized.
-            Bundle rows = savedInstanceState.getBundle("originalRows");
+            Bundle rows = savedInstanceState.getBundle("swellEnergyRowsV1");
             List<String> dates = savedInstanceState.getStringArrayList("forecastDates");
 
             if (rows != null && dates != null) {
@@ -117,24 +137,21 @@ public class BeachActivity extends AppCompatActivity {
                 // Android also restores our existing ForecastDayFragments.
                 if (getSupportFragmentManager()
                         .findFragmentByTag("forecast-" + dates.get(0)) != null) {
-                    displayedCorrection = savedInstanceState.getDouble(
-                            "displayedCorrection", Double.NaN
-                    );
+                    displayedCalibration = savedInstanceState.getString("displayedCalibration");
                 }
                 return;
             }
         }
 
         subtitle.setText("Loading 5-day forecast…");
-        new Thread(() -> loadForecast(coordinates)).start();
+        new Thread(() -> loadForecast(beach)).start();
     }
 
     @Override
     protected void onResumeFragments() {
         super.onResumeFragments();
 
-        // Runs when returning from SurfReportActivity. If the saved report
-        // changed the personal correction, refresh the cards immediately.
+        // Returning from SurfReportActivity can change the personal estimate.
         displayForecast();
     }
 
@@ -142,14 +159,14 @@ public class BeachActivity extends AppCompatActivity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putString("expandedDate", expandedDate);
-        outState.putDouble("displayedCorrection", displayedCorrection);
+        outState.putString("displayedCalibration", displayedCalibration);
 
         Bundle rows = new Bundle();
         for (Map.Entry<String, JSONArray> entry : originalDays.entrySet()) {
             rows.putString(entry.getKey(), entry.getValue().toString());
         }
 
-        outState.putBundle("originalRows", rows);
+        outState.putBundle("swellEnergyRowsV1", rows);
         outState.putStringArrayList(
                 "forecastDates", new java.util.ArrayList<>(originalDays.keySet())
         );
@@ -171,38 +188,11 @@ public class BeachActivity extends AppCompatActivity {
         return date.equals(expandedDate);
     }
 
-    private String getBeachCoordinates(String beachName) {
-        if (beachName == null) return null;
-
-        switch (beachName) {
-            case "Haifa - Carmel":
-                return "latitude=32.800&longitude=34.940";
-            case "Sdot Yam":
-                return "latitude=32.489&longitude=34.889";
-            case "Beit Yanai":
-                return "latitude=32.386&longitude=34.864";
-            case "Netanya":
-                return "latitude=32.328&longitude=34.846";
-            case "Herzliya":
-                return "latitude=32.171&longitude=34.799";
-            case "Tel Aviv":
-                return "latitude=32.081&longitude=34.766";
-            case "Bat Yam":
-                return "latitude=32.016&longitude=34.737";
-            case "Palmachim":
-                return "latitude=31.926&longitude=34.701";
-            case "Ashdod":
-                return "latitude=31.806&longitude=34.630";
-            case "Ashkelon":
-                return "latitude=31.680&longitude=34.555";
-            default:
-                return null;
-        }
-    }
-
-    private void loadForecast(String coordinates) {
+    private void loadForecast(Beach beach) {
+        // Waves and wind use the coordinates from the same Beach object.
         // Unix timestamps match the wind, waves, and surf report to the same hour.
-        String query = "?" + coordinates
+        String query = "?latitude=" + beach.getLatitude()
+                + "&longitude=" + beach.getLongitude()
                 + "&timezone=Asia%2FJerusalem"
                 + "&timeformat=unixtime"
                 + "&forecast_days=" + FORECAST_DAYS;
@@ -212,17 +202,25 @@ public class BeachActivity extends AppCompatActivity {
                     + query
                     + "&cell_selection=sea"
                     + "&models=" + String.join(",", WAVE_MODELS)
-                    + "&hourly=wave_height,wave_period,swell_wave_direction";
+                    + "&hourly=wave_height,wave_period,swell_wave_direction,"
+                    + "swell_wave_height,swell_wave_period";
 
             JSONObject sea = fetchHourlyForecast(marineUrl);
             JSONArray times = sea.getJSONArray("time");
 
             JSONArray[] heightsByModel = new JSONArray[WAVE_MODELS.length];
+            JSONArray[] swellByModel = new JSONArray[WAVE_MODELS.length];
+            JSONArray[] periodByModel = new JSONArray[WAVE_MODELS.length];
+            JSONArray[] directionByModel = new JSONArray[WAVE_MODELS.length];
             for (int i = 0; i < WAVE_MODELS.length; i++) {
                 heightsByModel[i] = sea.optJSONArray("wave_height_" + WAVE_MODELS[i]);
+                swellByModel[i] = sea.optJSONArray("swell_wave_height_" + WAVE_MODELS[i]);
+                periodByModel[i] = sea.optJSONArray("swell_wave_period_" + WAVE_MODELS[i]);
+                directionByModel[i] = sea.optJSONArray("swell_wave_direction_" + WAVE_MODELS[i]);
             }
 
             JSONArray periods = sea.optJSONArray("wave_period_ncep_gfswave025");
+            JSONArray swellPeriods = sea.optJSONArray("swell_wave_period_ncep_gfswave025");
             JSONArray swellDirections =
                     sea.optJSONArray("swell_wave_direction_ncep_gfswave025");
 
@@ -256,6 +254,28 @@ public class BeachActivity extends AppCompatActivity {
                 JSONObject row = new JSONObject();
                 row.put("hour", hour);
                 putNumber(row, "height", height);
+
+                // Some models only supply total sea height. Missing swell is not zero.
+                putNumber(row, "swellHeight", averageWaveHeight(swellByModel, i));
+
+                // Each calculation uses ONE model's swell at ONE time. Do not
+                // pair an average height with another model's period or direction.
+                SurfEstimator surf = new SurfEstimator(beach.getId());
+                for (int m = 0; m < WAVE_MODELS.length; m++) {
+                    surf.add(sample(swellByModel[m], i), sample(periodByModel[m], i),
+                            sample(directionByModel[m], i));
+                }
+                putNumber(row, "surfEstimate", surf.surfMetres());
+                putNumber(row, "swellEnergy", surf.energyJPerM2());
+                putNumber(row, "shorePower", surf.shorePowerKwPerM());
+                putNumber(row, "surfLow", surf.minMetres());
+                putNumber(row, "surfHigh", surf.maxMetres());
+                putNumber(row, "surfModels", surf.modelCount());
+
+                // These GFS fields are for the optional detail columns only.
+                if (swellPeriods != null) {
+                    putNumber(row, "swellPeriod", swellPeriods.optDouble(i, Double.NaN));
+                }
 
                 if (periods != null) {
                     putNumber(row, "period", periods.optDouble(i, Double.NaN));
@@ -293,7 +313,7 @@ public class BeachActivity extends AppCompatActivity {
 
                 originalDays.clear();
                 originalDays.putAll(days);
-                displayedCorrection = Double.NaN;
+                displayedCalibration = null;
                 displayForecast();
             });
 
@@ -326,6 +346,10 @@ public class BeachActivity extends AppCompatActivity {
         return count == 0 ? Double.NaN : total / count;
     }
 
+    private static double sample(JSONArray values, int i) {
+        return values == null ? Double.NaN : values.optDouble(i, Double.NaN);
+    }
+
     private void putNumber(JSONObject row, String key, double value)
             throws JSONException {
         if (Double.isFinite(value)) {
@@ -337,21 +361,18 @@ public class BeachActivity extends AppCompatActivity {
         FragmentManager manager = getSupportFragmentManager();
         if (originalDays.isEmpty() || manager.isStateSaved()) return;
 
-        double correction = personalForecast == null
-                ? 0.0 : personalForecast.correctionMetres();
+        SurfCalibration.Result fit = personalForecast == null
+                ? new SurfCalibration().evaluate() : personalForecast.calibration();
 
-        if (Math.abs(correction) < 0.005) {
-            subtitle.setText("Tap a day to see its hourly forecast");
-        } else {
-            subtitle.setText(String.format(
-                    Locale.getDefault(),
-                    "Your wave adjustment: %+.2f m · Tap a day",
-                    correction
-            ));
+        String guide = "09:00 preview · Tap a day and swipe for details";
+        guide += "\nSurf is estimated from incoming swell.";
+        if (fit.ready()) {
+            guide += "\nYour report-based estimate is shown separately.";
         }
+        subtitle.setText(guide);
 
-        // Reuse the cards when the correction is already up to date.
-        if (Double.compare(correction, displayedCorrection) == 0) return;
+        String key = fit.factor + "/" + fit.smallestSea + "/" + fit.largestSea;
+        if (key.equals(displayedCalibration)) return;
 
         FragmentTransaction transaction = manager.beginTransaction();
 
@@ -365,17 +386,15 @@ public class BeachActivity extends AppCompatActivity {
             for (Map.Entry<String, JSONArray> entry : originalDays.entrySet()) {
                 String date = entry.getKey();
 
-                // Copy the rows before changing height. This preserves the original
-                // prediction used to compare against future surf reports.
+                // The existing personal factor was fitted to total sea height.
+                // Keep it separate so it cannot rescale the new surf estimate.
                 JSONArray displayRows = new JSONArray(entry.getValue().toString());
 
                 for (int i = 0; i < displayRows.length(); i++) {
                     JSONObject row = displayRows.getJSONObject(i);
                     double original = row.optDouble("height", Double.NaN);
 
-                    if (Double.isFinite(original)) {
-                        row.put("height", Math.max(0.0, original + correction));
-                    }
+                    putNumber(row, "personalEstimate", fit.estimate(original));
                 }
 
                 ForecastDayFragment fragment =
@@ -385,7 +404,7 @@ public class BeachActivity extends AppCompatActivity {
             }
 
             transaction.commit();
-            displayedCorrection = correction;
+            displayedCalibration = key;
 
         } catch (JSONException error) {
             Log.e(TAG, "Could not display day cards", error);

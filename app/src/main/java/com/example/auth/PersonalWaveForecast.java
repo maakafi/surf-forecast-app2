@@ -7,11 +7,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 
 public final class PersonalWaveForecast {
 
@@ -20,12 +17,6 @@ public final class PersonalWaveForecast {
 
     private static final long HOUR_MS = 60L * 60L * 1000L;
     private static final long HISTORY_MS = 30L * 24L * HOUR_MS;
-
-    // Start adjusting after three matched surf days.
-    // Use up to the ten most recent matched days.
-    private static final int MIN_DAYS = 3;
-    private static final int MAX_DAYS = 10;
-    private static final double MAX_CORRECTION_METRES = 0.5;
 
     private final SharedPreferences storage;
 
@@ -131,68 +122,22 @@ public final class PersonalWaveForecast {
         return matched;
     }
 
-    // Calculate how many metres to add to this user's wave forecast.
-    public double correctionMetres() {
+    // Reuse earlier forecast/report pairs. Never train on another site's forecast.
+    SurfCalibration.Result calibration() {
+        SurfCalibration calibration = new SurfCalibration();
         JSONObject reports = readObject(REPORTS);
-
-        // For each date, store the sum of the differences and the report count.
-        Map<String, double[]> totalsByDay = new HashMap<>();
         Iterator<String> keys = reports.keys();
-
         while (keys.hasNext()) {
             JSONObject report = reports.optJSONObject(keys.next());
             if (report == null) continue;
-
-            String date = report.optString("date", "");
-            double observed = report.optDouble("observedHeight", Double.NaN);
-            double predicted = report.optDouble("predictedHeight", Double.NaN);
-
-            if (date.isEmpty()
-                    || !Double.isFinite(observed)
-                    || !Double.isFinite(predicted)) {
-                continue;
-            }
-
-            double[] day = totalsByDay.get(date);
-
-            if (day == null) {
-                day = new double[2];
-                totalsByDay.put(date, day);
-            }
-
-            day[0] += observed - predicted;
-            day[1]++;
+            calibration.add(report.optString("date", ""),
+                    report.optDouble("predictedHeight", Double.NaN),
+                    report.optDouble("observedHeight", Double.NaN));
         }
-
-        if (totalsByDay.size() < MIN_DAYS) {
-            return 0.0;
-        }
-
-        // Dates are stored as yyyy-MM-dd, so sorting puts recent dates first.
-        List<String> dates = new ArrayList<>(totalsByDay.keySet());
-        Collections.sort(dates, Collections.reverseOrder());
-
-        int numberOfDays = Math.min(MAX_DAYS, dates.size());
-        double totalDailyDifference = 0.0;
-
-        for (int i = 0; i < numberOfDays; i++) {
-            double[] day = totalsByDay.get(dates.get(i));
-
-            // Give each surf day equal weight, even if it has several reports.
-            totalDailyDifference += day[0] / day[1];
-        }
-
-        // With three matched days, apply half the average difference.
-        double correction = totalDailyDifference / (numberOfDays + 3.0);
-
-        return Math.max(
-                -MAX_CORRECTION_METRES,
-                Math.min(MAX_CORRECTION_METRES, correction)
-        );
+        return calibration.evaluate();
     }
 
     // Called after the user confirms the reset.
-    // Removing this beach's reports makes correctionMetres() return zero.
     public void resetReports() {
         storage.edit().remove(REPORTS).apply();
     }
